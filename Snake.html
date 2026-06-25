@@ -1,0 +1,801 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>蛇型機械人控制面板</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- TensorFlow.js & Models -->
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/mobilenet"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/knn-classifier"></script>
+    <style>
+        /* 防止選取文字與預設觸控行為，確保按鈕長按操作順暢 */
+        .no-select { user-select: none; -webkit-user-select: none; }
+        .touch-action-none { touch-action: none; }
+        .btn-active:active { transform: scale(0.95); }
+        
+        /* 自訂捲軸 */
+        ::-webkit-scrollbar { width: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans text-slate-800">
+
+    <!-- 頂部標題與連線區 -->
+    <header class="bg-white shadow-sm py-6 px-4 mb-6 text-center">
+        <h1 class="text-4xl font-extrabold text-indigo-900 mb-4 tracking-wide">蛇型機械人</h1>
+        <div class="flex justify-center gap-4">
+            <button id="btnConnect" class="bg-blue-600 hover:bg-blue-700 text-white font-bold py-3 px-8 rounded-full shadow-lg transition-colors flex items-center gap-2">
+                <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13.828 10.172a4 4 0 00-5.656 0l-4 4a4 4 0 105.656 5.656l1.102-1.101m-.758-4.899a4 4 0 005.656 0l4-4a4 4 0 00-5.656-5.656l-1.1 1.1"></path></svg>
+                連接 Microbit A
+            </button>
+            <button id="btnDisconnect" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-bold py-3 px-8 rounded-full shadow transition-colors hidden">
+                中斷連接
+            </button>
+        </div>
+    </header>
+
+    <!-- 主要內容區 -->
+    <main class="max-w-7xl mx-auto px-4 grid grid-cols-1 lg:grid-cols-4 gap-6 pb-12">
+        
+        <!-- 左側面板：AI 學習狀態 -->
+        <div class="lg:col-span-1 bg-white rounded-2xl shadow-md p-5 flex flex-col border-t-4 border-indigo-500">
+            <h2 class="text-xl font-bold text-slate-800 mb-4 flex items-center gap-2">
+                <svg class="w-6 h-6 text-indigo-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 19v-6a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2a2 2 0 002-2zm0 0V9a2 2 0 012-2h2a2 2 0 012 2v10m-6 0a2 2 0 002 2h2a2 2 0 002-2m0 0V5a2 2 0 012-2h2a2 2 0 012 2v14a2 2 0 01-2 2h-2a2 2 0 01-2-2z"></path></svg>
+                AI 辨識數據
+            </h2>
+            
+            <div class="space-y-6">
+                <!-- 傷者數據 -->
+                <div class="bg-red-50 p-4 rounded-xl border border-red-100">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-bold text-red-700 text-lg">🏥 傷者</span>
+                        <span class="text-sm font-semibold text-red-600 bg-red-200 px-2 py-1 rounded-full"><span id="countVictim">0</span> / 50 張</span>
+                    </div>
+                    <div class="mb-1 text-sm text-slate-600 flex justify-between">
+                        <span>相似度</span>
+                        <span id="confVictim" class="font-bold">0%</span>
+                    </div>
+                    <div class="w-full bg-red-200 rounded-full h-2.5">
+                        <div id="barVictim" class="bg-red-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <!-- 背景數據 -->
+                <div class="bg-green-50 p-4 rounded-xl border border-green-100">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-bold text-green-700 text-lg">🏞️ 背景</span>
+                        <span class="text-sm font-semibold text-green-600 bg-green-200 px-2 py-1 rounded-full"><span id="countBg">0</span> / 50 張</span>
+                    </div>
+                    <div class="mb-1 text-sm text-slate-600 flex justify-between">
+                        <span>相似度</span>
+                        <span id="confBg" class="font-bold">0%</span>
+                    </div>
+                    <div class="w-full bg-green-200 rounded-full h-2.5">
+                        <div id="barBg" class="bg-green-600 h-2.5 rounded-full transition-all duration-300" style="width: 0%"></div>
+                    </div>
+                </div>
+
+                <!-- 當前預測結果 -->
+                <div class="mt-auto pt-4 border-t border-slate-200">
+                    <p class="text-sm text-slate-500 mb-1">當前辨識結果：</p>
+                    <div id="currentPrediction" class="text-2xl font-bold text-center py-3 bg-slate-100 rounded-xl text-slate-400">
+                        尚未開始辨認
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- 中央面板：鏡頭與控制區 -->
+        <div class="lg:col-span-3 flex flex-col gap-4">
+            
+            <!-- 視訊畫面與覆蓋 UI (加入 id="videoContainer" 以便全螢幕) -->
+            <div id="videoContainer" class="relative w-full aspect-video bg-black rounded-2xl overflow-hidden shadow-xl border-4 border-slate-800">
+                
+                <!-- 載入中遮罩 -->
+                <div id="loadingOverlay" class="absolute inset-0 bg-black/80 z-50 flex flex-col items-center justify-center text-white">
+                    <svg class="animate-spin h-10 w-10 mb-4 text-indigo-500" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
+                    <p class="text-lg font-bold tracking-widest">載入 AI 模型與鏡頭中...</p>
+                </div>
+
+                <video id="webcam" autoplay playsinline muted class="w-full h-full object-cover"></video>
+
+                <!-- 傷者警告提示 (改為正中上方) -->
+                <div id="victimAlertOverlay" class="absolute top-8 left-1/2 -translate-x-1/2 z-50 hidden pointer-events-none flex items-center justify-center transition-all duration-300">
+                    <span class="text-red-600 text-3xl md:text-5xl font-black bg-white/95 px-8 py-3 rounded-full shadow-[0_0_30px_rgba(220,38,38,0.8)] border-4 border-red-600 animate-bounce">
+                        ⚠️ 發現傷者！
+                    </span>
+                </div>
+
+                <!-- 頂部左側：控制工具列 (翻轉、重設、全螢幕) -->
+                <div class="absolute top-4 left-4 flex gap-2 z-50">
+                    <button id="btnFlip" class="bg-white/20 hover:bg-white/40 backdrop-blur-md p-3 rounded-full text-white shadow-lg transition btn-active" title="水平翻轉影像">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"></path></svg>
+                    </button>
+                    <button id="btnFullscreen" class="bg-black/50 hover:bg-black/70 backdrop-blur-md p-3 rounded-full text-white shadow-lg transition btn-active" title="開啟/關閉全螢幕">
+                        <svg class="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"></path></svg>
+                    </button>
+                    <button id="btnReset" class="bg-red-500/80 hover:bg-red-500 backdrop-blur-md px-4 py-2 rounded-full text-white shadow-lg transition btn-active font-bold text-sm flex items-center" title="重設機械人狀態">
+                        重設
+                    </button>
+                </div>
+
+                <!-- 頂部右側：發送狀態 與 機械人側面狀態圖 -->
+                <div class="absolute top-4 right-4 flex flex-col items-end gap-3 z-50 pointer-events-none">
+                    <!-- 發送狀態 -->
+                    <div class="bg-black/70 backdrop-blur-md text-green-400 px-4 py-2 rounded-lg text-sm font-mono shadow-lg border border-slate-700 flex items-center gap-2">
+                        <div class="w-2 h-2 rounded-full bg-green-500 animate-pulse"></div>
+                        發送狀態: <span id="txStatus" class="font-bold text-white">--</span>
+                    </div>
+                    
+                    <!-- 機械人狀態圖 (側面與俯視) -->
+                    <div class="flex gap-2">
+                        <!-- 側面圖 -->
+                        <div class="bg-black/60 backdrop-blur-md p-2 rounded-xl border border-slate-600/50 shadow-lg flex flex-col items-center">
+                            <p class="text-[10px] text-white/70 mb-1 font-bold tracking-widest">側面 (升降)</p>
+                            <svg id="robotSvg" viewBox="-20 -80 110 160" class="w-16 h-24 opacity-90 drop-shadow-md bg-black/40 rounded border border-white/10 relative overflow-hidden">
+                                <!-- 輔助網格/地面 -->
+                                <line x1="-100" y1="0" x2="200" y2="0" stroke="white" stroke-opacity="0.2" stroke-width="1" stroke-dasharray="4" />
+                                <!-- 機械人整體 (固定位置) -->
+                                <g id="robotWhole" transform="translate(0, 0)">
+                                    <!-- 機械人底座 -->
+                                    <rect x="-5" y="-15" width="10" height="30" fill="#64748b" rx="3" />
+                                    <!-- 第一節 -->
+                                    <g id="seg1" transform="translate(0, 0) rotate(0)">
+                                        <line x1="0" y1="0" x2="25" y2="0" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                                        <circle cx="0" cy="0" r="3.5" fill="#3b82f6"/>
+                                        <!-- 第二節 -->
+                                        <g id="seg2" transform="translate(25, 0) rotate(0)">
+                                            <line x1="0" y1="0" x2="25" y2="0" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                                            <circle cx="0" cy="0" r="3.5" fill="#3b82f6"/>
+                                            <!-- 第三節 (頭部) -->
+                                            <g id="seg3" transform="translate(25, 0) rotate(0)">
+                                                <line x1="0" y1="0" x2="20" y2="0" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                                                <circle cx="0" cy="0" r="3.5" fill="#ef4444"/>
+                                                <!-- 鏡頭示意點 -->
+                                                <circle cx="20" cy="0" r="4" fill="#fbbf24"/>
+                                            </g>
+                                        </g>
+                                    </g>
+                                </g>
+                            </svg>
+                        </div>
+                        
+                        <!-- 俯視圖 -->
+                        <div class="bg-black/60 backdrop-blur-md p-2 rounded-xl border border-slate-600/50 shadow-lg flex flex-col items-center">
+                            <p class="text-[10px] text-white/70 mb-1 font-bold tracking-widest">俯視 (左右)</p>
+                            <svg id="robotTopSvg" viewBox="-80 -80 160 160" class="w-16 h-24 opacity-90 drop-shadow-md bg-black/40 rounded border border-white/10 relative overflow-hidden">
+                                <!-- 輔助十字網格 -->
+                                <line x1="0" y1="-160" x2="0" y2="160" stroke="white" stroke-opacity="0.2" stroke-width="1" stroke-dasharray="4" />
+                                <line x1="-160" y1="0" x2="160" y2="0" stroke="white" stroke-opacity="0.2" stroke-width="1" stroke-dasharray="4" />
+                                <!-- 機械人整體 (逆時針轉90度，稍微下移確保看到全身) -->
+                                <g id="topRobotWhole" transform="translate(0, 30) rotate(-90)">
+                                    <!-- 機械人底座 -->
+                                    <rect x="-5" y="-15" width="10" height="30" fill="#64748b" rx="3" />
+                                    <!-- 第一節 (綠點 servo 1，可轉 90 度) -->
+                                    <g id="topSeg1" transform="translate(0, 0) rotate(0)">
+                                        <line x1="0" y1="0" x2="20" y2="0" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                                        <circle cx="0" cy="0" r="3.5" fill="#10b981"/> <!-- 綠點 -->
+                                        <!-- 第二節 (紅點 servo 2，可轉 90 度) -->
+                                        <g id="topSeg2" transform="translate(20, 0) rotate(0)">
+                                            <line x1="0" y1="0" x2="20" y2="0" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                                            <circle cx="0" cy="0" r="3.5" fill="#ef4444"/> <!-- 紅點 -->
+                                            <!-- 第三節 (藍點 servo 3，可轉 90 度) -->
+                                            <g id="topSeg3" transform="translate(20, 0) rotate(0)">
+                                                <line x1="0" y1="0" x2="20" y2="0" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                                                <circle cx="0" cy="0" r="3.5" fill="#3b82f6"/> <!-- 藍點 -->
+                                                <!-- 第四節 (頭部固定無 servo，黃點不會獨立轉動) -->
+                                                <g id="topSeg4" transform="translate(20, 0)">
+                                                    <line x1="0" y1="0" x2="15" y2="0" stroke="white" stroke-width="4" stroke-linecap="round"/>
+                                                    <!-- 鏡頭示意點 (黃點) -->
+                                                    <circle cx="15" cy="0" r="4" fill="#fbbf24"/>
+                                                </g>
+                                            </g>
+                                        </g>
+                                    </g>
+                                </g>
+                            </svg>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- 底部左側：速度與方向鍵 -->
+                <div class="absolute bottom-6 left-6 flex flex-col gap-3 no-select touch-action-none z-50">
+                    <!-- 速度控制 -->
+                    <div class="flex gap-1 bg-white/70 backdrop-blur-md p-1.5 rounded-xl shadow-lg border border-white/50">
+                        <button class="speed-btn flex-1 px-3 py-1.5 rounded-lg text-sm font-bold shadow-sm transition-colors bg-indigo-500 text-white" data-speed="slow">慢速</button>
+                        <button class="speed-btn flex-1 px-3 py-1.5 rounded-lg text-sm font-bold transition-colors text-slate-600 hover:bg-white/80" data-speed="middle">中速</button>
+                        <button class="speed-btn flex-1 px-3 py-1.5 rounded-lg text-sm font-bold transition-colors text-slate-600 hover:bg-white/80" data-speed="fast">快速</button>
+                    </div>
+
+                    <!-- 方向鍵 -->
+                    <div class="grid grid-cols-3 gap-2">
+                        <div></div>
+                        <button class="cmd-btn bg-white/80 hover:bg-white text-slate-800 w-14 h-14 rounded-xl shadow-lg flex items-center justify-center font-bold text-xl btn-active" data-cmd="F">↑</button>
+                        <div></div>
+                        <button class="cmd-btn bg-white/80 hover:bg-white text-slate-800 w-14 h-14 rounded-xl shadow-lg flex items-center justify-center font-bold text-xl btn-active" data-cmd="L">←</button>
+                        <button class="cmd-btn bg-white/80 hover:bg-white text-slate-800 w-14 h-14 rounded-xl shadow-lg flex items-center justify-center font-bold text-xl btn-active" data-cmd="B">↓</button>
+                        <button class="cmd-btn bg-white/80 hover:bg-white text-slate-800 w-14 h-14 rounded-xl shadow-lg flex items-center justify-center font-bold text-xl btn-active" data-cmd="R">→</button>
+                    </div>
+                </div>
+
+                <!-- 底部中間：燈光控制與伺服馬達 -->
+                <div class="absolute bottom-6 left-1/2 -translate-x-1/2 flex items-center gap-4 no-select touch-action-none z-50">
+                    <!-- 伺服馬達左轉 -->
+                    <button class="cmd-btn bg-white/80 hover:bg-white text-slate-800 w-12 h-12 rounded-full shadow-lg flex items-center justify-center font-bold text-xl btn-active" data-cmd="CL" title="鏡頭左轉">
+                        ↺
+                    </button>
+                    
+                    <!-- 燈光開關 -->
+                    <button id="btnLight" class="bg-yellow-400 hover:bg-yellow-500 text-yellow-900 w-16 h-16 rounded-full shadow-[0_0_15px_rgba(250,204,21,0.6)] flex items-center justify-center btn-active transition-colors">
+                        <svg class="w-8 h-8" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9.663 17h4.673M12 3v1m6.364 1.636l-.707.707M21 12h-1M4 12H3m3.343-5.657l-.707-.707m2.828 9.9a5 5 0 117.072 0l-.548.547A3.374 3.374 0 0014 18.469V19a2 2 0 11-4 0v-.531c0-.895-.356-1.754-.988-2.386l-.548-.547z"></path></svg>
+                    </button>
+
+                    <!-- 伺服馬達右轉 -->
+                    <button class="cmd-btn bg-white/80 hover:bg-white text-slate-800 w-12 h-12 rounded-full shadow-lg flex items-center justify-center font-bold text-xl btn-active" data-cmd="CR" title="鏡頭右轉">
+                        ↻
+                    </button>
+                </div>
+
+                <!-- 底部右側：分節升降按鈕 -->
+                <div class="absolute bottom-6 right-6 grid grid-cols-2 gap-2 no-select touch-action-none z-50">
+                    <button class="cmd-btn bg-indigo-500/90 hover:bg-indigo-500 text-white w-24 h-10 rounded-lg shadow-md flex items-center justify-center font-bold text-xs btn-active" data-cmd="1u">第一節上升 (U)</button>
+                    <button class="cmd-btn bg-indigo-500/90 hover:bg-indigo-500 text-white w-24 h-10 rounded-lg shadow-md flex items-center justify-center font-bold text-xs btn-active" data-cmd="1d">第一節下降 (J)</button>
+                    <button class="cmd-btn bg-blue-500/90 hover:bg-blue-500 text-white w-24 h-10 rounded-lg shadow-md flex items-center justify-center font-bold text-xs btn-active" data-cmd="2u">第二節上升 (I)</button>
+                    <button class="cmd-btn bg-blue-500/90 hover:bg-blue-500 text-white w-24 h-10 rounded-lg shadow-md flex items-center justify-center font-bold text-xs btn-active" data-cmd="2d">第二節下降 (K)</button>
+                    <button class="cmd-btn bg-cyan-500/90 hover:bg-cyan-500 text-white w-24 h-10 rounded-lg shadow-md flex items-center justify-center font-bold text-xs btn-active" data-cmd="3u">第三節上升 (O)</button>
+                    <button class="cmd-btn bg-cyan-500/90 hover:bg-cyan-500 text-white w-24 h-10 rounded-lg shadow-md flex items-center justify-center font-bold text-xs btn-active" data-cmd="3d">第三節下降 (L)</button>
+                </div>
+            </div>
+
+            <!-- 底部：AI 訓練控制 -->
+            <div class="bg-white rounded-2xl shadow-md p-5 border-t-4 border-teal-500">
+                <div class="flex flex-wrap items-center justify-between gap-4">
+                    
+                    <!-- 辨識開關 -->
+                    <div class="flex items-center gap-3">
+                        <button id="btnToggleRec" class="relative inline-flex h-8 w-16 items-center rounded-full bg-slate-300 transition-colors focus:outline-none">
+                            <span class="sr-only">開始辨認</span>
+                            <span id="toggleKnob" class="inline-block h-6 w-6 transform rounded-full bg-white transition-transform translate-x-1 shadow-sm"></span>
+                        </button>
+                        <span id="toggleText" class="font-bold text-slate-600 text-lg">停止辨認</span>
+                    </div>
+
+                    <!-- 學習按鈕 (長按) -->
+                    <div class="flex gap-4 no-select touch-action-none">
+                        <p class="hidden md:flex items-center text-sm text-slate-400 mr-2">
+                            <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                            長按按鈕學習
+                        </p>
+                        <button class="learn-btn bg-red-100 hover:bg-red-200 text-red-700 border-2 border-red-300 font-bold py-3 px-6 rounded-xl shadow-sm transition btn-active flex items-center gap-2" data-class="0">
+                            📸 學習傷者
+                        </button>
+                        <button class="learn-btn bg-green-100 hover:bg-green-200 text-green-700 border-2 border-green-300 font-bold py-3 px-6 rounded-xl shadow-sm transition btn-active flex items-center gap-2" data-class="1">
+                            📸 學習背景
+                        </button>
+                        <button id="btnClear" class="bg-slate-100 hover:bg-slate-200 text-slate-600 border-2 border-slate-300 font-bold py-3 px-4 rounded-xl shadow-sm transition btn-active ml-2" title="清除所有學習資料">
+                            <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path></svg>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- 自訂訊息彈窗 (取代 alert) -->
+    <div id="customModal" class="fixed inset-0 bg-black/60 z-[100] hidden flex items-center justify-center opacity-0 transition-opacity">
+        <div class="bg-white rounded-2xl p-6 max-w-sm w-full mx-4 shadow-2xl transform scale-95 transition-transform duration-300" id="modalContent">
+            <div class="text-center">
+                <div class="mx-auto flex items-center justify-center h-12 w-12 rounded-full bg-blue-100 mb-4">
+                    <svg class="h-6 w-6 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                </div>
+                <h3 class="text-lg leading-6 font-bold text-gray-900 mb-2">系統訊息</h3>
+                <p class="text-sm text-gray-500 mb-6" id="modalMessage"></p>
+                <button id="modalBtn" class="w-full inline-flex justify-center rounded-xl border border-transparent shadow-sm px-4 py-2 bg-indigo-600 text-base font-medium text-white hover:bg-indigo-700 sm:text-sm">
+                    確定
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- 全域變數 ---
+        // 藍芽相關
+        const UART_SERVICE_UUID = "6e400001-b5a3-f393-e0a9-e50e24dcca9e";
+        const UART_RX_CHAR_UUID = "6e400003-b5a3-f393-e0a9-e50e24dcca9e"; 
+        let bluetoothDevice = null;
+        let txCharacteristic = null;
+        let lightState = false;
+
+        // 鏡頭與 AI 相關
+        const video = document.getElementById('webcam');
+        let isFlipped = false;
+        let mobilenetModel;
+        let classifier;
+        let isModelLoaded = false;
+        
+        const MAX_IMAGES = 50;
+        let imgCounts = { 0: 0, 1: 0 }; 
+        let classNames = { 0: "傷者", 1: "背景" };
+        
+        let isPredicting = false;
+        let learnIntervalId = null;
+        let currentLearningClass = null;
+        let predictReqFrameId;
+
+        // 操作追蹤 (用於連動機械人狀態圖)
+        const activeCmds = new Set();
+        let robotAngles = { 1: 0, 2: 0, 3: 0 };
+        let topRobotAngles = { 1: 0, 2: 0, 3: 0 }; // 新增俯視圖角度 (3個伺服馬達)
+        const MAX_ANGLE = 75; 
+        const MIN_ANGLE = -75;
+        const TOP_MAX_ANGLE = 90; // 左右最盡90度
+        const TOP_MIN_ANGLE = -90;
+        const BEND_SPEED = 1.5; // 動畫彎曲速度
+
+        // --- 介面元件 ---
+        const uiTxStatus = document.getElementById('txStatus');
+        const uiCountVictim = document.getElementById('countVictim');
+        const uiCountBg = document.getElementById('countBg');
+        const uiConfVictim = document.getElementById('confVictim');
+        const uiConfBg = document.getElementById('confBg');
+        const uiBarVictim = document.getElementById('barVictim');
+        const uiBarBg = document.getElementById('barBg');
+        const uiCurrentPred = document.getElementById('currentPrediction');
+        const loadingOverlay = document.getElementById('loadingOverlay');
+        const btnToggleRec = document.getElementById('btnToggleRec');
+        const toggleKnob = document.getElementById('toggleKnob');
+        const toggleText = document.getElementById('toggleText');
+        const btnLight = document.getElementById('btnLight');
+        const victimAlertOverlay = document.getElementById('victimAlertOverlay');
+
+        // --- 自訂訊息對話框 ---
+        function showMessage(msg) {
+            const modal = document.getElementById('customModal');
+            document.getElementById('modalMessage').innerText = msg;
+            modal.classList.remove('hidden');
+            setTimeout(() => {
+                modal.classList.remove('opacity-0');
+                document.getElementById('modalContent').classList.remove('scale-95');
+                document.getElementById('modalContent').classList.add('scale-100');
+            }, 10);
+        }
+        document.getElementById('modalBtn').addEventListener('click', () => {
+            const modal = document.getElementById('customModal');
+            modal.classList.add('opacity-0');
+            document.getElementById('modalContent').classList.remove('scale-100');
+            document.getElementById('modalContent').classList.add('scale-95');
+            setTimeout(() => modal.classList.add('hidden'), 300);
+        });
+
+        // --- 初始化鏡頭與模型 ---
+        async function initSystem() {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ 
+                    video: { facingMode: 'environment', width: 640, height: 480 }, 
+                    audio: false 
+                });
+                video.srcObject = stream;
+                
+                classifier = knnClassifier.create();
+                mobilenetModel = await mobilenet.load({ version: 2, alpha: 1.0 });
+                
+                isModelLoaded = true;
+                loadingOverlay.style.display = 'none';
+            } catch (err) {
+                console.error(err);
+                loadingOverlay.innerHTML = `<p class="text-red-400 font-bold">初始化失敗，請確保允許存取相機。<br><span class="text-sm">${err.message}</span></p>`;
+            }
+        }
+
+        // --- 畫面控制 (翻轉與全螢幕) ---
+        document.getElementById('btnFlip').addEventListener('click', () => {
+            isFlipped = !isFlipped;
+            video.style.transform = isFlipped ? 'scaleX(-1)' : 'scaleX(1)';
+        });
+
+        const videoContainer = document.getElementById('videoContainer');
+        document.getElementById('btnFullscreen').addEventListener('click', () => {
+            if (!document.fullscreenElement) {
+                if (videoContainer.requestFullscreen) {
+                    videoContainer.requestFullscreen();
+                } else if (videoContainer.webkitRequestFullscreen) { /* Safari */
+                    videoContainer.webkitRequestFullscreen();
+                } else if (videoContainer.msRequestFullscreen) { /* IE11 */
+                    videoContainer.msRequestFullscreen();
+                }
+            } else {
+                if (document.exitFullscreen) {
+                    document.exitFullscreen();
+                } else if (document.webkitExitFullscreen) {
+                    document.webkitExitFullscreen();
+                } else if (document.msExitFullscreen) {
+                    document.msExitFullscreen();
+                }
+            }
+        });
+
+        // --- 藍芽通訊功能 ---
+        async function connectBluetooth() {
+            if (!navigator.bluetooth) {
+                showMessage("您的瀏覽器不支援 Web Bluetooth。請使用電腦版 Google Chrome 或 Edge。");
+                return;
+            }
+            try {
+                bluetoothDevice = await navigator.bluetooth.requestDevice({
+                    filters: [{ namePrefix: 'BBC micro:bit' }],
+                    optionalServices: [UART_SERVICE_UUID]
+                });
+
+                bluetoothDevice.addEventListener('gattserverdisconnected', onDisconnected);
+                
+                const server = await bluetoothDevice.gatt.connect();
+                const service = await server.getPrimaryService(UART_SERVICE_UUID);
+                txCharacteristic = await service.getCharacteristic(UART_RX_CHAR_UUID);
+                
+                document.getElementById('btnConnect').classList.add('hidden');
+                document.getElementById('btnDisconnect').classList.remove('hidden');
+                showMessage("成功連接到 Micro:bit！");
+                updateTxUI("已連線");
+            } catch (error) {
+                console.error(error);
+                if(error.name !== 'NotFoundError') { 
+                    showMessage("連接失敗: " + error.message);
+                }
+            }
+        }
+
+        function onDisconnected() {
+            txCharacteristic = null;
+            document.getElementById('btnConnect').classList.remove('hidden');
+            document.getElementById('btnDisconnect').classList.add('hidden');
+            updateTxUI("已斷線");
+            showMessage("Micro:bit 已斷線。");
+        }
+
+        document.getElementById('btnConnect').addEventListener('click', connectBluetooth);
+        document.getElementById('btnDisconnect').addEventListener('click', () => {
+            if (bluetoothDevice && bluetoothDevice.gatt.connected) {
+                bluetoothDevice.gatt.disconnect();
+            }
+        });
+
+        function sendCommand(cmd) {
+            updateTxUI(cmd);
+            if (!txCharacteristic) return;
+            try {
+                let encoder = new TextEncoder();
+                txCharacteristic.writeValue(encoder.encode(cmd + "\n"));
+            } catch (err) {
+                console.error("發送失敗", err);
+            }
+        }
+
+        function updateTxUI(cmd) {
+            uiTxStatus.innerText = cmd;
+        }
+
+        // --- 機械人控制綁定 ---
+        const cmdBtns = document.querySelectorAll('.cmd-btn');
+        cmdBtns.forEach(btn => {
+            const cmd = btn.getAttribute('data-cmd');
+            
+            const startAction = (e) => {
+                e.preventDefault();
+                sendCommand(cmd);
+                activeCmds.add(cmd); // 記錄目前操作中，觸發 SVG 動作
+                btn.classList.add('bg-indigo-200'); 
+            };
+            const stopAction = (e) => {
+                e.preventDefault();
+                sendCommand('STOP');
+                activeCmds.delete(cmd); // 移除操作狀態
+                btn.classList.remove('bg-indigo-200');
+            };
+
+            btn.addEventListener('mousedown', startAction);
+            btn.addEventListener('touchstart', startAction);
+            btn.addEventListener('mouseup', stopAction);
+            btn.addEventListener('mouseleave', stopAction);
+            btn.addEventListener('touchend', stopAction);
+            btn.addEventListener('touchcancel', stopAction);
+        });
+
+        // 速度控制按鈕
+        const speedBtns = document.querySelectorAll('.speed-btn');
+        speedBtns.forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const speed = btn.getAttribute('data-speed');
+                sendCommand(speed);
+                
+                speedBtns.forEach(b => {
+                    b.classList.remove('bg-indigo-500', 'text-white', 'shadow-sm');
+                    b.classList.add('text-slate-600', 'hover:bg-white/80');
+                });
+                btn.classList.remove('text-slate-600', 'hover:bg-white/80');
+                btn.classList.add('bg-indigo-500', 'text-white', 'shadow-sm');
+            });
+        });
+
+        // 燈光開關
+        btnLight.addEventListener('click', () => {
+            lightState = !lightState;
+            if (lightState) {
+                btnLight.classList.remove('bg-yellow-400', 'text-yellow-900');
+                btnLight.classList.add('bg-white', 'text-yellow-500');
+                sendCommand('LIGHT_ON');
+            } else {
+                btnLight.classList.add('bg-yellow-400', 'text-yellow-900');
+                btnLight.classList.remove('bg-white', 'text-yellow-500');
+                sendCommand('LIGHT_OFF');
+            }
+        });
+
+        // 重設按鈕
+        document.getElementById('btnReset').addEventListener('click', () => {
+            sendCommand('Reset');
+            robotAngles = { 1: 0, 2: 0, 3: 0 }; // 圖示歸零
+            topRobotAngles = { 1: 0, 2: 0, 3: 0 }; // 俯視圖歸零
+        });
+
+        // 鍵盤控制
+        const keyMap = { 
+            'w': 'F', 'a': 'L', 's': 'B', 'd': 'R',
+            'u': '1u', 'j': '1d',
+            'i': '2u', 'k': '2d',
+            'o': '3u', 'l': '3d'
+        };
+        const activeKeys = {};
+
+        window.addEventListener('keydown', (e) => {
+            if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.isComposing) return;
+            
+            const key = e.key.toLowerCase(); 
+            const cmd = keyMap[key];
+            
+            if (cmd && !activeKeys[key]) {
+                activeKeys[key] = true;
+                sendCommand(cmd);
+                activeCmds.add(cmd); // 記錄目前操作中
+                
+                const btn = document.querySelector(`.cmd-btn[data-cmd="${cmd}"]`);
+                if (btn) {
+                    btn.classList.add('bg-indigo-300');
+                    btn.style.transform = 'scale(0.95)';
+                    btn.style.transition = 'all 0.1s';
+                }
+            }
+        });
+
+        window.addEventListener('keyup', (e) => {
+            const key = e.key.toLowerCase();
+            const cmd = keyMap[key];
+            
+            if (cmd) {
+                activeKeys[key] = false;
+                sendCommand('STOP');
+                activeCmds.delete(cmd); // 移除操作狀態
+                
+                const btn = document.querySelector(`.cmd-btn[data-cmd="${cmd}"]`);
+                if (btn) {
+                    btn.classList.remove('bg-indigo-300');
+                    btn.style.transform = '';
+                }
+            }
+        });
+
+        // --- 右上角 SVG 機械人狀態連動動畫 ---
+        function animateSchematic() {
+            // 恢復正常的升降方向 (u為減角度往上，d為加角度往下)，並將第一節與第三節的控制對象互換
+
+            // "第一節" 按鈕 (1u, 1d) -> 控制側面圖的最尾端 (第三節 seg3)
+            if (activeCmds.has('1u')) robotAngles[3] = Math.max(MIN_ANGLE, robotAngles[3] - BEND_SPEED);
+            if (activeCmds.has('1d')) robotAngles[3] = Math.min(MAX_ANGLE, robotAngles[3] + BEND_SPEED);
+            
+            // "第二節" 按鈕 (2u, 2d) -> 控制側面圖的中間段 (第二節 seg2)
+            if (activeCmds.has('2u')) robotAngles[2] = Math.max(MIN_ANGLE, robotAngles[2] - BEND_SPEED);
+            if (activeCmds.has('2d')) robotAngles[2] = Math.min(MAX_ANGLE, robotAngles[2] + BEND_SPEED);
+            
+            // "第三節" 按鈕 (3u, 3d) -> 控制側面圖的底座段 (第一節 seg1)
+            if (activeCmds.has('3u')) robotAngles[1] = Math.max(MIN_ANGLE, robotAngles[1] - BEND_SPEED);
+            if (activeCmds.has('3d')) robotAngles[1] = Math.min(MAX_ANGLE, robotAngles[1] + BEND_SPEED);
+
+            // 俯視圖左右移動 (L, R 或是伺服控制 CL, CR 觸發)
+            // 邏輯：彎曲時由最前端(Tip)先動，退回時由最後動的(Base)先轉回
+            if (activeCmds.has('L') || activeCmds.has('CL')) {
+                if (topRobotAngles[1] > 0) {
+                    topRobotAngles[1] = Math.max(0, topRobotAngles[1] - BEND_SPEED);
+                } else if (topRobotAngles[2] > 0) {
+                    topRobotAngles[2] = Math.max(0, topRobotAngles[2] - BEND_SPEED);
+                } else if (topRobotAngles[3] > 0) {
+                    topRobotAngles[3] = Math.max(0, topRobotAngles[3] - BEND_SPEED);
+                } else if (topRobotAngles[3] > TOP_MIN_ANGLE) {
+                    topRobotAngles[3] = Math.max(TOP_MIN_ANGLE, topRobotAngles[3] - BEND_SPEED);
+                } else if (topRobotAngles[2] > TOP_MIN_ANGLE) {
+                    topRobotAngles[2] = Math.max(TOP_MIN_ANGLE, topRobotAngles[2] - BEND_SPEED);
+                } else if (topRobotAngles[1] > TOP_MIN_ANGLE) {
+                    topRobotAngles[1] = Math.max(TOP_MIN_ANGLE, topRobotAngles[1] - BEND_SPEED);
+                }
+            }
+            if (activeCmds.has('R') || activeCmds.has('CR')) {
+                if (topRobotAngles[1] < 0) {
+                    topRobotAngles[1] = Math.min(0, topRobotAngles[1] + BEND_SPEED);
+                } else if (topRobotAngles[2] < 0) {
+                    topRobotAngles[2] = Math.min(0, topRobotAngles[2] + BEND_SPEED);
+                } else if (topRobotAngles[3] < 0) {
+                    topRobotAngles[3] = Math.min(0, topRobotAngles[3] + BEND_SPEED);
+                } else if (topRobotAngles[3] < TOP_MAX_ANGLE) {
+                    topRobotAngles[3] = Math.min(TOP_MAX_ANGLE, topRobotAngles[3] + BEND_SPEED);
+                } else if (topRobotAngles[2] < TOP_MAX_ANGLE) {
+                    topRobotAngles[2] = Math.min(TOP_MAX_ANGLE, topRobotAngles[2] + BEND_SPEED);
+                } else if (topRobotAngles[1] < TOP_MAX_ANGLE) {
+                    topRobotAngles[1] = Math.min(TOP_MAX_ANGLE, topRobotAngles[1] + BEND_SPEED);
+                }
+            }
+
+            // 套用旋轉角度到對應的 SVG 群組
+            document.getElementById('seg1').setAttribute('transform', `translate(0, 0) rotate(${robotAngles[1]})`);
+            document.getElementById('seg2').setAttribute('transform', `translate(25, 0) rotate(${robotAngles[2]})`);
+            document.getElementById('seg3').setAttribute('transform', `translate(25, 0) rotate(${robotAngles[3]})`);
+
+            document.getElementById('topSeg1').setAttribute('transform', `translate(0, 0) rotate(${topRobotAngles[1]})`);
+            document.getElementById('topSeg2').setAttribute('transform', `translate(20, 0) rotate(${topRobotAngles[2]})`);
+            document.getElementById('topSeg3').setAttribute('transform', `translate(20, 0) rotate(${topRobotAngles[3]})`);
+
+            requestAnimationFrame(animateSchematic);
+        }
+        animateSchematic(); // 啟動背景迴圈
+
+        // --- AI 機器學習功能 ---
+        function addExample(classId) {
+            if (!isModelLoaded) return;
+            if (imgCounts[classId] >= MAX_IMAGES) return;
+
+            const logits = mobilenetModel.infer(video, true);
+            classifier.addExample(logits, classId);
+            
+            imgCounts[classId]++;
+            updateStatsUI();
+
+            if (imgCounts[classId] >= MAX_IMAGES) {
+                stopLearning();
+                showMessage(`「${classNames[classId]}」的學習照片已達 ${MAX_IMAGES} 張上限。`);
+            }
+        }
+
+        function startLearning(classId) {
+            if (imgCounts[classId] >= MAX_IMAGES) {
+                showMessage(`照片已達 ${MAX_IMAGES} 張上限。`);
+                return;
+            }
+            currentLearningClass = classId;
+            addExample(classId); 
+            learnIntervalId = setInterval(() => {
+                addExample(classId);
+            }, 100);
+        }
+
+        function stopLearning() {
+            if (learnIntervalId) {
+                clearInterval(learnIntervalId);
+                learnIntervalId = null;
+            }
+            currentLearningClass = null;
+        }
+
+        const learnBtns = document.querySelectorAll('.learn-btn');
+        learnBtns.forEach(btn => {
+            const classId = parseInt(btn.getAttribute('data-class'));
+            const startAct = (e) => { e.preventDefault(); startLearning(classId); };
+            const stopAct = (e) => { e.preventDefault(); stopLearning(); };
+
+            btn.addEventListener('mousedown', startAct);
+            btn.addEventListener('touchstart', startAct);
+            btn.addEventListener('mouseup', stopAct);
+            btn.addEventListener('mouseleave', stopAct);
+            btn.addEventListener('touchend', stopAct);
+            btn.addEventListener('touchcancel', stopAct);
+        });
+
+        document.getElementById('btnClear').addEventListener('click', () => {
+            if(classifier.getNumClasses() > 0) {
+                classifier.clearAllClasses();
+            }
+            imgCounts = { 0: 0, 1: 0 };
+            updateStatsUI();
+            uiConfVictim.innerText = "0%";
+            uiBarVictim.style.width = "0%";
+            uiConfBg.innerText = "0%";
+            uiBarBg.style.width = "0%";
+            uiCurrentPred.innerText = isPredicting ? "無法辨識" : "尚未開始辨認";
+            uiCurrentPred.className = "text-2xl font-bold text-center py-3 bg-slate-100 rounded-xl text-slate-400";
+            victimAlertOverlay.classList.add('hidden'); // 關閉提示
+        });
+
+        function updateStatsUI() {
+            uiCountVictim.innerText = imgCounts[0];
+            uiCountBg.innerText = imgCounts[1];
+        }
+
+        async function predictLoop() {
+            if (!isPredicting) return;
+
+            if (isModelLoaded && classifier.getNumClasses() > 0) {
+                const logits = mobilenetModel.infer(video, true);
+                try {
+                    const res = await classifier.predictClass(logits);
+                    
+                    const conf0 = res.confidences[0] || 0;
+                    const conf1 = res.confidences[1] || 0;
+
+                    uiConfVictim.innerText = Math.round(conf0 * 100) + "%";
+                    uiBarVictim.style.width = (conf0 * 100) + "%";
+                    
+                    uiConfBg.innerText = Math.round(conf1 * 100) + "%";
+                    uiBarBg.style.width = (conf1 * 100) + "%";
+
+                    if (conf0 > conf1) {
+                        // 發現傷者：開啟 UI 及紅色警告蓋板
+                        uiCurrentPred.innerText = "發現傷者！ 🚨";
+                        uiCurrentPred.className = "text-2xl font-bold text-center py-3 rounded-xl bg-red-100 text-red-600 border border-red-200 animate-pulse";
+                        victimAlertOverlay.classList.remove('hidden');
+                    } else if (conf1 > conf0) {
+                        // 背景：關閉警告
+                        uiCurrentPred.innerText = "安全背景 🌿";
+                        uiCurrentPred.className = "text-2xl font-bold text-center py-3 rounded-xl bg-green-100 text-green-600 border border-green-200";
+                        victimAlertOverlay.classList.add('hidden');
+                    } else {
+                        uiCurrentPred.innerText = "辨識中...";
+                        uiCurrentPred.className = "text-2xl font-bold text-center py-3 rounded-xl bg-slate-100 text-slate-500 border border-slate-200";
+                        victimAlertOverlay.classList.add('hidden');
+                    }
+                } catch (e) {
+                    console.log("預測錯誤 (可能資料不足)", e);
+                }
+            }
+
+            predictReqFrameId = requestAnimationFrame(predictLoop);
+        }
+
+        btnToggleRec.addEventListener('click', () => {
+            isPredicting = !isPredicting;
+            
+            if (isPredicting) {
+                btnToggleRec.classList.replace('bg-slate-300', 'bg-indigo-500');
+                toggleKnob.classList.replace('translate-x-1', 'translate-x-9');
+                toggleText.innerText = "辨認中";
+                toggleText.classList.replace('text-slate-600', 'text-indigo-600');
+                
+                if (classifier.getNumClasses() === 0) {
+                    uiCurrentPred.innerText = "請先提供學習照片";
+                    uiCurrentPred.className = "text-2xl font-bold text-center py-3 bg-yellow-100 rounded-xl text-yellow-600 border border-yellow-200";
+                }
+                
+                predictLoop();
+            } else {
+                btnToggleRec.classList.replace('bg-indigo-500', 'bg-slate-300');
+                toggleKnob.classList.replace('translate-x-9', 'translate-x-1');
+                toggleText.innerText = "停止辨認";
+                toggleText.classList.replace('text-indigo-600', 'text-slate-600');
+                
+                cancelAnimationFrame(predictReqFrameId);
+                uiCurrentPred.innerText = "已停止辨認";
+                uiCurrentPred.className = "text-2xl font-bold text-center py-3 bg-slate-100 rounded-xl text-slate-400";
+                
+                uiConfVictim.innerText = "0%";
+                uiBarVictim.style.width = "0%";
+                uiConfBg.innerText = "0%";
+                uiBarBg.style.width = "0%";
+                victimAlertOverlay.classList.add('hidden'); // 關閉提示
+            }
+        });
+
+        window.addEventListener('load', initSystem);
+
+    </script>
+</body>
+</html>
